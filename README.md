@@ -1,7 +1,8 @@
 # Super Squeeze
 
-Compress a big file as hard as possible, then split it into email-sized parts
-(18 MB by default). The recipient joins the parts back into the original file.
+Pick a folder (or a single file). Everything inside it, every subfolder
+included, is compressed as hard as possible and split into email-sized parts
+(18 MB by default). The recipient rebuilds the exact same folder from the parts.
 
 ## Can it make any 4 GB file 20 MB?
 
@@ -24,8 +25,11 @@ usually more practical than email. Run `estimate` first to see what you'd get.
 
 ### 1. Web version (hosted on Vercel)
 `public/index.html`: everything runs in the visitor's browser with gzip, so
-nothing is uploaded and there's no server cost. Supports multi-GB files; in
-Chrome/Edge, parts can be written straight into a folder.
+nothing is uploaded and there's no server cost. Choose a root folder and all
+files in all subfolders are packed (empty folders are skipped by browsers).
+In Chrome/Edge, parts are written straight into a folder and Restore rebuilds
+the folder tree directly. Firefox/Safari restore a folder as a `.tar` file
+(open with 7-Zip, or `tar -xf name.tar`).
 
 Vercel's own servers can't do the compression: their functions only accept
 uploads of a few MB, far too small for a 4 GB file. That's why the hosted part
@@ -34,6 +38,9 @@ is a static page.
 ### 2. Python command line (stronger compression)
 ```bash
 pip install zstandard            # optional, but faster and smaller
+python cli/squeeze.py estimate  "C:\path\to\My Folder"
+python cli/squeeze.py compress  "C:\path\to\My Folder"  # -> "My Folder.sqz.001" ... + "My Folder.sqz.json"
+python cli/squeeze.py restore   "My Folder.sqz.json"     # rebuilds the folder, verifies SHA-256
 python cli/squeeze.py estimate  movie.mkv
 python cli/squeeze.py compress  movie.mkv            # -> movie.mkv.sqz.001 ... + movie.mkv.sqz.json
 python cli/squeeze.py compress  logs.tar --part-mb 18 --level 19
@@ -45,12 +52,13 @@ Memory use stays small even for multi-GB files: everything is streamed.
 
 ## Deploy to Vercel
 1. Push this folder to a GitHub repo.
-2. In Vercel: **Add New → Project**, import the repo, keep the defaults
-   (`vercel.json` already sets the output folder to `public`), **Deploy**.
+2. In Vercel: **Add New → Project**, import the repo, set **Application
+   Preset** to **Other** (not Python), leave the override switches off, **Deploy**.
 
 Or from the terminal: `npm i -g vercel && vercel --prod` inside this folder.
 
-The build step copies `cli/squeeze.py` into the site so visitors can download it.
+`public/squeeze.py` is a copy of `cli/squeeze.py` so visitors can download it.
+If you change the script, copy it into `public/` again.
 
 ## Sending the parts
 Attach the `.sqz.json` file plus one or a few parts per email (check your

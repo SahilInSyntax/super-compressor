@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Super Squeeze: compress and split files for email</title>
+<title>Super Squeeze: compress and split folders for email</title>
 <style>
   :root {
     --bg: #f6f5f1; --card: #ffffff; --ink: #1d1d1b; --muted: #6b6a65;
@@ -25,17 +25,19 @@
   label { display: block; font-size: 0.9rem; color: var(--muted); margin: 12px 0 4px; }
   input[type=number] { width: 110px; padding: 7px 9px; border: 1px solid var(--line);
           border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; }
-  input[type=file] { font: inherit; color: var(--muted); max-width: 100%; }
-  .row { display: flex; gap: 18px; flex-wrap: wrap; align-items: end; }
+  input[type=file] { display: none; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
   .check { display: flex; gap: 8px; align-items: center; color: var(--ink); font-size: .95rem; margin-top: 12px; }
-  button { margin-top: 16px; background: var(--accent); color: var(--accent-ink); border: 0;
+  button, .pick { display: inline-block; margin-top: 16px; background: var(--accent); color: var(--accent-ink); border: 0;
            padding: 10px 18px; border-radius: 9px; font: inherit; font-weight: 600; cursor: pointer; }
   button:disabled { opacity: .5; cursor: default; }
-  button.ghost { background: transparent; color: var(--accent); border: 1px solid var(--line); }
+  .ghost { background: transparent !important; color: var(--accent) !important; border: 1px solid var(--line) !important; }
+  .chosen { margin-top: 12px; font-size: .95rem; }
+  .chosen strong { word-break: break-all; }
   progress { width: 100%; height: 10px; margin-top: 16px; accent-color: var(--accent); }
   .status { font-size: .92rem; color: var(--muted); margin-top: 8px; min-height: 1.4em;
-            font-variant-numeric: tabular-nums; }
-  .status.bad { color: var(--bad); } .status.warn { color: var(--warn); }
+            font-variant-numeric: tabular-nums; word-break: break-word; }
+  .status.bad { color: var(--bad); } .status.warn { color: var(--warn); } .status.ok { color: var(--accent); }
   ul.parts { list-style: none; padding: 0; margin: 12px 0 0; max-height: 260px; overflow: auto; }
   ul.parts li { padding: 6px 0; border-top: 1px solid var(--line); font-size: .92rem;
                 display: flex; justify-content: space-between; gap: 10px; }
@@ -49,27 +51,29 @@
 <body>
 <main>
   <h1>Super Squeeze</h1>
-  <p class="lede">Compress a big file in your browser and split it into parts small enough to email.
-    Nothing is uploaded: the work happens on your own computer.</p>
+  <p class="lede">Pick a folder. Everything inside it, subfolders included, is compressed and split into
+    parts small enough to email. Nothing is uploaded: the work happens on your own computer.</p>
 
   <section class="card note">
-    <strong>What to expect.</strong> No compressor can promise to turn any 4&nbsp;GB file into 20&nbsp;MB.
-    Text, logs, CSVs and database dumps often shrink 5–20×. Videos, photos, music, ZIPs and installers
-    are already compressed, so they barely shrink. When the result is still big, you get several
-    email-sized parts and the recipient joins them back with the Restore box below.
+    <strong>What to expect.</strong> Text, spreadsheets, Word files and logs often shrink a lot.
+    Photos, scanned PDFs and videos are already compressed, so they barely shrink. Whatever is left is split into
+    email-sized parts, and the recipient rebuilds the exact same folder with the Restore box below.
   </section>
 
   <section class="card">
     <h2>1. Compress &amp; split</h2>
-    <input type="file" id="srcFile">
     <div class="row">
-      <div>
-        <label for="partMb">Max part size (MB)</label>
-        <input type="number" id="partMb" value="18" min="1" step="1">
-      </div>
+      <label class="pick" for="srcDir">Choose folder</label>
+      <label class="pick ghost" for="srcFile">or a single file</label>
     </div>
+    <input type="file" id="srcDir" webkitdirectory directory multiple>
+    <input type="file" id="srcFile">
+    <div class="chosen" id="chosen"></div>
+    <p class="note" style="margin:6px 0 0">Your browser may ask to "upload" the files. That's its standard wording; nothing leaves your computer.</p>
+    <label for="partMb">Max part size (MB)</label>
+    <input type="number" id="partMb" value="18" min="1" step="1">
     <p class="note" style="margin:6px 0 0">Email encoding adds about a third, so 18&nbsp;MB parts fit a 25&nbsp;MB attachment limit.</p>
-    <label class="check" id="folderWrap" hidden><input type="checkbox" id="toFolder" checked> Save parts straight into a folder (best for very large files)</label>
+    <label class="check" id="folderWrap" hidden><input type="checkbox" id="toFolder" checked> Save parts straight into a folder (best for large sets)</label>
     <button id="goCompress" disabled>Compress</button>
     <progress id="cProg" value="0" max="1" hidden></progress>
     <div class="status" id="cStatus"></div>
@@ -79,9 +83,12 @@
 
   <section class="card">
     <h2>2. Restore</h2>
-    <p class="note" style="margin-top:0">Select <strong>all</strong> the <code>.sqz.NNN</code> parts (and the <code>.sqz.json</code> file if you have it).</p>
+    <p class="note" style="margin-top:0">Select <strong>all</strong> the <code>.sqz.NNN</code> parts, plus the <code>.sqz.json</code> file if you have it.
+      Folders are rebuilt inside a location you choose. Pick an empty folder.</p>
+    <label class="pick" for="partFiles">Choose parts</label>
     <input type="file" id="partFiles" multiple>
-    <br><button id="goRestore" disabled>Restore original file</button>
+    <div class="chosen" id="rChosen"></div>
+    <button id="goRestore" disabled>Restore</button>
     <progress id="rProg" value="0" max="1" hidden></progress>
     <div class="status" id="rStatus"></div>
   </section>
@@ -89,11 +96,11 @@
   <section class="card note">
     <details>
       <summary>Prefer Python? Use the command-line version</summary>
-      <p>It's stronger (zstd or xz instead of gzip, often 20–40% smaller), checks a SHA-256 checksum on restore, and also restores parts made here.</p>
+      <p>It compresses harder (zstd or xz instead of gzip), checks a SHA-256 checksum on restore, and also restores parts made here.</p>
       <p><a href="/squeeze.py" download>Download squeeze.py</a>, then:</p>
-      <p><code>python squeeze.py estimate big.iso</code><br>
-         <code>python squeeze.py compress big.iso</code><br>
-         <code>python squeeze.py restore big.iso.sqz.json</code></p>
+      <p><code>python squeeze.py estimate "C:\path\to\My Folder"</code><br>
+         <code>python squeeze.py compress "C:\path\to\My Folder"</code><br>
+         <code>python squeeze.py restore "My Folder.sqz.json"</code></p>
       <p>Optional, faster and smaller: <code>pip install zstandard</code></p>
     </details>
   </section>
@@ -103,6 +110,8 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const MB = 1024 * 1024;
+  const enc = new TextEncoder();
+  const dec = new TextDecoder();
   const human = (n) => {
     const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0;
     while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
@@ -110,6 +119,7 @@
   };
   const setStatus = (el, text, kind) => { el.textContent = text; el.className = "status" + (kind ? " " + kind : ""); };
   const pad3 = (n) => String(n).padStart(3, "0");
+  const esc = (s) => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
   if (!("CompressionStream" in window)) {
     setStatus($("cStatus"), "This browser can't compress streams. Please use a current Chrome, Edge, Firefox or Safari.", "bad");
@@ -118,12 +128,116 @@
   const canFolder = "showDirectoryPicker" in window;
   if (canFolder) $("folderWrap").hidden = false;
 
-  // ---------------- compress ----------------
-  let blobs = [];
-  $("srcFile").addEventListener("change", () => { $("goCompress").disabled = !$("srcFile").files.length; });
+  // =============== TAR writer (ustar + PAX for long / non-ASCII names) ===============
+  const TAR_MAX_OCTAL = 8 ** 11 - 1;
+  const octal = (n, len) => n.toString(8).padStart(len - 1, "0") + "\0";
 
+  function tarHeader(name, size, type, mtime, mode) {
+    const b = new Uint8Array(512);
+    const put = (str, off, len) => b.set(enc.encode(str).subarray(0, len), off);
+    put(name, 0, 100);
+    put(octal(mode, 8), 100, 8);
+    put(octal(0, 8), 108, 8);
+    put(octal(0, 8), 116, 8);
+    put(octal(Math.min(size, TAR_MAX_OCTAL), 12), 124, 12);
+    put(octal(Math.max(0, Math.floor(mtime)), 12), 136, 12);
+    b.fill(32, 148, 156);
+    put(type, 156, 1);
+    put("ustar\0", 257, 6);
+    put("00", 263, 2);
+    let sum = 0; for (const x of b) sum += x;
+    put(sum.toString(8).padStart(6, "0") + "\0 ", 148, 8);
+    return b;
+  }
+  function paxRecord(key, value) {
+    const body = ` ${key}=${value}\n`;
+    const bodyLen = enc.encode(body).length;
+    let digits = String(bodyLen).length;
+    while (String(bodyLen + digits).length !== digits) digits++;
+    return `${bodyLen + digits}${body}`;
+  }
+  const padTo512 = (n) => (512 - (n % 512)) % 512;
+  const isPlain = (s) => /^[\x20-\x7e]*$/.test(s) && enc.encode(s).length <= 100;
+
+  function* entryHeaders(path, size, type, mtime) {
+    let recs = "";
+    if (!isPlain(path)) recs += paxRecord("path", path);
+    if (size > TAR_MAX_OCTAL) recs += paxRecord("size", String(size));
+    let shortName = path;
+    if (recs) {
+      const data = enc.encode(recs);
+      shortName = path.replace(/[^\x20-\x7e]/g, "_").slice(-99);
+      yield tarHeader("PaxHeader/" + shortName.slice(-80), data.length, "x", mtime, 0o644);
+      yield data;
+      const p = padTo512(data.length); if (p) yield new Uint8Array(p);
+    }
+    yield tarHeader(shortName, type === "5" ? 0 : size, type, mtime, type === "5" ? 0o755 : 0o644);
+  }
+
+  async function* tarChunks(dirs, files, onRead) {
+    const now = Date.now() / 1000;
+    for (const d of dirs) yield* entryHeaders(d + "/", 0, "5", now);
+    for (const { file, path } of files) {
+      yield* entryHeaders(path, file.size, "0", (file.lastModified || Date.now()) / 1000);
+      const reader = file.stream().getReader();
+      let got = 0;
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        got += value.byteLength; onRead(value.byteLength);
+        yield value;
+      }
+      if (got !== file.size) throw new Error(`"${path}" changed while reading. Close it and try again.`);
+      const p = padTo512(file.size); if (p) yield new Uint8Array(p);
+    }
+    yield new Uint8Array(1024);
+  }
+
+  function generatorStream(gen) {
+    return new ReadableStream({
+      async pull(ctrl) {
+        try {
+          const { value, done } = await gen.next();
+          if (done) ctrl.close(); else ctrl.enqueue(value);
+        } catch (e) { ctrl.error(e); }
+      }
+    });
+  }
+
+  // =============== selection ===============
+  let selection = null; // { kind, name, files:[{file,path}], dirs:[], total }
+  $("srcDir").addEventListener("change", () => {
+    const list = Array.from($("srcDir").files);
+    if (!list.length) return;
+    const files = list.map(f => ({ file: f, path: f.webkitRelativePath || f.name }))
+                      .sort((a, b) => a.path.localeCompare(b.path));
+    const dirs = new Set();
+    for (const { path } of files) {
+      const segs = path.split("/"); segs.pop();
+      for (let i = 1; i <= segs.length; i++) dirs.add(segs.slice(0, i).join("/"));
+    }
+    const name = files[0].path.split("/")[0];
+    const total = files.reduce((s, f) => s + f.file.size, 0);
+    selection = { kind: "folder", name, files, dirs: Array.from(dirs).sort(), total };
+    $("chosen").innerHTML = `Folder <strong>${esc(name)}</strong>: ${files.length} files in ${dirs.size} folders, ${human(total)}`;
+    $("goCompress").disabled = false;
+    $("srcFile").value = "";
+  });
+  $("srcDir").addEventListener("cancel", () => {});
+  $("srcFile").addEventListener("change", () => {
+    const f = $("srcFile").files[0];
+    if (!f) return;
+    selection = { kind: "file", name: f.name, files: [{ file: f, path: f.name }], dirs: [], total: f.size };
+    $("chosen").innerHTML = `File <strong>${esc(f.name)}</strong>: ${human(f.size)}`;
+    $("goCompress").disabled = false;
+    $("srcDir").value = "";
+  });
+
+  // =============== compress ===============
+  let blobs = [];
   $("goCompress").addEventListener("click", async () => {
-    const file = $("srcFile").files[0];
+    if (!selection) return;
+    const sel = selection;
     const partSize = Math.max(1, Number($("partMb").value) || 18) * MB;
     const useFolder = canFolder && $("toFolder").checked;
     const status = $("cStatus"), prog = $("cProg"), list = $("partList");
@@ -131,46 +245,56 @@
 
     let dir = null;
     if (useFolder) {
-      try { dir = await window.showDirectoryPicker({ mode: "readwrite" }); }
-      catch { setStatus(status, "No folder chosen."); return; }
+      try { dir = await window.showDirectoryPicker({ mode: "readwrite", id: "squeeze-out" }); }
+      catch { setStatus(status, "No folder chosen for the parts."); return; }
     }
 
     $("goCompress").disabled = true; prog.hidden = false; prog.value = 0;
     const started = performance.now();
     const names = [];
-    let partIdx = 0, inPart = 0, total = 0, readBytes = 0;
+    let partIdx = 0, inPart = 0, total = 0, readBytes = 0, lastUi = 0;
     let chunks = [], writable = null;
+    const base = sel.name;
 
+    const addRow = (name, size, url) => {
+      const li = document.createElement("li");
+      li.innerHTML = url ? `<a href="${url}" download="${esc(name)}">${esc(name)}</a>` : `<span>${esc(name)}</span>`;
+      const s = document.createElement("span"); s.textContent = human(size); li.appendChild(s);
+      list.appendChild(li);
+    };
     const openPart = async () => {
       partIdx++; inPart = 0; chunks = [];
-      const name = `${file.name}.sqz.${pad3(partIdx)}`;
+      const name = `${base}.sqz.${pad3(partIdx)}`;
       names.push(name);
-      if (dir) {
-        const fh = await dir.getFileHandle(name, { create: true });
-        writable = await fh.createWritable();
-      }
+      if (dir) writable = await (await dir.getFileHandle(name, { create: true })).createWritable();
     };
     const closePart = async () => {
       const name = names[names.length - 1];
-      if (dir) { await writable.close(); addRow(name, inPart, null); }
+      if (dir) { await writable.close(); writable = null; addRow(name, inPart, null); }
       else {
         const blob = new Blob(chunks); chunks = [];
         const url = URL.createObjectURL(blob);
         blobs.push({ name, url }); addRow(name, blob.size, url);
       }
     };
-    const addRow = (name, size, url) => {
-      const li = document.createElement("li");
-      li.innerHTML = url ? `<a href="${url}" download="${name}">${name}</a>` : `<span>${name}</span>`;
-      const s = document.createElement("span"); s.textContent = human(size); li.appendChild(s);
-      list.appendChild(li);
+    const ui = () => {
+      const t = performance.now();
+      if (t - lastUi < 200) return; lastUi = t;
+      prog.value = sel.total ? readBytes / sel.total : 0;
+      const secs = (t - started) / 1000;
+      setStatus(status, `Compressing… ${human(readBytes)} of ${human(sel.total)} read, ${human(total)} out, ${human(readBytes / Math.max(secs, .001))}/s`);
     };
 
     try {
-      const counted = file.stream().pipeThrough(new TransformStream({
-        transform(chunk, ctrl) { readBytes += chunk.byteLength; ctrl.enqueue(chunk); }
-      }));
-      const reader = counted.pipeThrough(new CompressionStream("gzip")).getReader();
+      let source;
+      if (sel.kind === "folder") {
+        source = generatorStream(tarChunks(sel.dirs, sel.files, n => { readBytes += n; }));
+      } else {
+        source = sel.files[0].file.stream().pipeThrough(new TransformStream({
+          transform(c, ctrl) { readBytes += c.byteLength; ctrl.enqueue(c); }
+        }));
+      }
+      const reader = source.pipeThrough(new CompressionStream("gzip")).getReader();
       await openPart();
       for (;;) {
         const { value, done } = await reader.read();
@@ -183,17 +307,16 @@
           if (dir) await writable.write(piece); else chunks.push(piece.slice());
           inPart += take; total += take; off += take;
         }
-        prog.value = file.size ? readBytes / file.size : 1;
-        const secs = (performance.now() - started) / 1000;
-        setStatus(status, `Compressing… ${human(readBytes)} of ${human(file.size)} read, ${human(total)} out, ${human(readBytes / Math.max(secs, .001))}/s`);
+        ui();
       }
       await closePart();
 
       const manifest = {
-        tool: "super-squeeze", version: 1, original_name: file.name, original_size: file.size,
-        sha256: null, codec: "gzip", compressed_size: total, part_size: partSize, parts: names
+        tool: "super-squeeze", version: 2, kind: sel.kind, original_name: sel.name,
+        original_size: sel.total, file_count: sel.files.length, sha256: null, codec: "gzip",
+        compressed_size: total, part_size: partSize, parts: names
       };
-      const mName = `${file.name}.sqz.json`;
+      const mName = `${base}.sqz.json`;
       const mBlob = new Blob([JSON.stringify(manifest, null, 2)], { type: "application/json" });
       if (dir) {
         const w = await (await dir.getFileHandle(mName, { create: true })).createWritable();
@@ -203,11 +326,11 @@
       }
 
       prog.value = 1;
-      const pct = file.size ? (total / file.size * 100).toFixed(1) : "0";
-      let msg = `Done: ${human(file.size)} → ${human(total)} (${pct}% of original) in ${names.length} part${names.length > 1 ? "s" : ""}.`;
+      const pct = sel.total ? (total / sel.total * 100).toFixed(1) : "0";
+      let msg = `Done: ${human(sel.total)} → ${human(total)} (${pct}% of original) in ${names.length} part${names.length > 1 ? "s" : ""}.`;
       if (dir) msg += " Saved to the folder you picked.";
-      let kind = "";
-      if (Number(pct) > 90) { msg += " This file was already compressed, so it barely shrank."; kind = "warn"; }
+      let kind = "ok";
+      if (Number(pct) > 90) { msg += " Most of this was already compressed (scans, photos, PDFs?), so it barely shrank."; kind = "warn"; }
       if (names.length > 10) { msg += ` That's ${names.length} emails. A file-transfer link may be easier.`; kind = "warn"; }
       setStatus(status, msg, kind);
       if (!dir && blobs.length > 1) $("dlAll").hidden = false;
@@ -223,12 +346,128 @@
     for (const b of blobs) {
       const a = document.createElement("a"); a.href = b.url; a.download = b.name;
       document.body.appendChild(a); a.click(); a.remove();
-      await new Promise(r => setTimeout(r, 350));
+      await new Promise(r => setTimeout(r, 400));
     }
   });
 
-  // ---------------- restore ----------------
-  $("partFiles").addEventListener("change", () => { $("goRestore").disabled = !$("partFiles").files.length; });
+  // =============== restore helpers ===============
+  class ByteReader {
+    constructor(reader) { this.r = reader; this.buf = new Uint8Array(0); this.off = 0; }
+    get avail() { return this.buf.length - this.off; }
+    async fill(n) {
+      while (this.avail < n) {
+        const { value, done } = await this.r.read();
+        if (done) return false;
+        const rest = this.buf.subarray(this.off);
+        const nb = new Uint8Array(rest.length + value.length);
+        nb.set(rest); nb.set(value, rest.length);
+        this.buf = nb; this.off = 0;
+      }
+      return true;
+    }
+    async exact(n) {
+      if (!(await this.fill(n))) throw new Error("The data ended early: a part is missing or damaged.");
+      const out = this.buf.slice(this.off, this.off + n); this.off += n; return out;
+    }
+    async *chunks(n) {
+      while (n > 0) {
+        if (this.avail === 0) {
+          const { value, done } = await this.r.read();
+          if (done) throw new Error("The data ended early: a part is missing or damaged.");
+          this.buf = value; this.off = 0;
+        }
+        const take = Math.min(n, this.avail);
+        yield this.buf.subarray(this.off, this.off + take);
+        this.off += take; n -= take;
+      }
+    }
+    async skip(n) { for await (const _ of this.chunks(n)) {} }
+    rest() {
+      const self = this;
+      return new ReadableStream({
+        async pull(ctrl) {
+          if (self.avail) { ctrl.enqueue(self.buf.subarray(self.off)); self.off = self.buf.length; return; }
+          const { value, done } = await self.r.read();
+          if (done) ctrl.close(); else ctrl.enqueue(value);
+        }
+      });
+    }
+  }
+
+  const cstr = (b, off, len) => { let e = off; while (e < off + len && b[e]) e++; return dec.decode(b.subarray(off, e)); };
+  const coct = (b, off, len) => parseInt(cstr(b, off, len).trim() || "0", 8) || 0;
+  const safeSegs = (p) => p.split(/[\\/]+/)
+    .filter(s => s && s !== "." && s !== "..")
+    .map(s => s.replace(/[<>:"|?*\x00-\x1f]/g, "_").replace(/[. ]+$/, "") || "_");
+
+  async function getDir(root, segs, cache) {
+    let d = root, key = "";
+    for (const s of segs) {
+      key += "/" + s;
+      if (!cache.has(key)) cache.set(key, await d.getDirectoryHandle(s, { create: true }));
+      d = cache.get(key);
+    }
+    return d;
+  }
+
+  async function extractTar(br, root, onFile) {
+    const cache = new Map();
+    let pax = {}, longName = null, files = 0;
+    for (;;) {
+      if (!(await br.fill(512))) break;
+      const h = await br.exact(512);
+      if (h.every(x => x === 0)) break;
+      let name = cstr(h, 0, 100);
+      if (cstr(h, 257, 5) === "ustar") { const pre = cstr(h, 345, 155); if (pre) name = pre + "/" + name; }
+      let size = coct(h, 124, 12);
+      const type = h[156] ? String.fromCharCode(h[156]) : "0";
+      if (pax.path) name = pax.path;
+      if (longName) name = longName;
+      if (pax.size) size = Number(pax.size);
+      const padding = padTo512(size);
+
+      if (type === "x" || type === "g") {
+        const data = await br.exact(size); await br.skip(padding);
+        if (type === "x") {
+          // records are "<byte length> key=value\n"; lengths count bytes, so parse bytes
+          let i = 0;
+          while (i < data.length) {
+            let sp = i; while (sp < data.length && data[sp] !== 0x20) sp++;
+            const len = parseInt(dec.decode(data.subarray(i, sp)), 10);
+            if (!len || i + len > data.length) break;
+            const rec = dec.decode(data.subarray(sp + 1, i + len - 1));
+            const eq = rec.indexOf("=");
+            pax[rec.slice(0, eq)] = rec.slice(eq + 1); i += len;
+          }
+        }
+        continue;
+      }
+      if (type === "L") { longName = cstr(await br.exact(size), 0, size); await br.skip(padding); continue; }
+      pax = {}; longName = null;
+
+      const segs = safeSegs(name);
+      if (type === "5") { if (segs.length) await getDir(root, segs, cache); await br.skip(size + padding); continue; }
+      if ((type === "0" || type === "7") && segs.length) {
+        const fileName = segs.pop();
+        const d = await getDir(root, segs, cache);
+        const w = await (await d.getFileHandle(fileName, { create: true })).createWritable();
+        for await (const c of br.chunks(size)) await w.write(c);
+        await w.close();
+        await br.skip(padding);
+        files++; onFile(files, name);
+        continue;
+      }
+      await br.skip(size + padding); // links, devices etc. are skipped
+    }
+    return files;
+  }
+
+  // =============== restore ===============
+  $("partFiles").addEventListener("change", () => {
+    const n = $("partFiles").files.length;
+    $("rChosen").textContent = n ? `${n} file(s) selected` : "";
+    $("goRestore").disabled = !n;
+  });
 
   $("goRestore").addEventListener("click", async () => {
     const status = $("rStatus"), prog = $("rProg");
@@ -253,25 +492,46 @@
     const head = new Uint8Array(await parts[0].slice(0, 6).arrayBuffer());
     if (!(head[0] === 0x1f && head[1] === 0x8b)) {
       const isZstd = head[0] === 0x28 && head[1] === 0xb5;
-      setStatus(status, (isZstd ? "These parts were made with zstd" : "These parts weren't made by the web version") +
-        ". Use the Python version to restore them: python squeeze.py restore <file>.sqz.json", "bad");
+      setStatus(status, (isZstd ? "These parts were made with zstd by the Python version" : "These parts weren't made by the web version") +
+        ". Restore them with: python squeeze.py restore <name>.sqz.json", "bad");
       return;
     }
 
-    const outName = (manifest && manifest.original_name) || parts[0].name.replace(/\.sqz\.\d{3}$/, "");
+    const baseName = (manifest && manifest.original_name) || parts[0].name.replace(/\.sqz\.\d{3}$/, "");
     const totalIn = parts.reduce((s, p) => s + p.size, 0);
+    let readBytes = 0, outBytes = 0, lastUi = 0;
+    const counted = new Blob(parts).stream().pipeThrough(new TransformStream({
+      transform(c, ctrl) {
+        readBytes += c.byteLength; prog.value = readBytes / totalIn;
+        const t = performance.now();
+        if (t - lastUi > 200) { lastUi = t; setStatus(status, `Restoring… ${human(readBytes)} of ${human(totalIn)}`); }
+        ctrl.enqueue(c);
+      }
+    }));
+    const br = new ByteReader(counted.pipeThrough(new DecompressionStream("gzip")).getReader());
+
     $("goRestore").disabled = true; prog.hidden = false; prog.value = 0;
-    let readBytes = 0, outBytes = 0;
-
     try {
-      const joined = new Blob(parts).stream().pipeThrough(new TransformStream({
-        transform(c, ctrl) { readBytes += c.byteLength; prog.value = readBytes / totalIn;
-          setStatus(status, `Restoring… ${human(readBytes)} of ${human(totalIn)}`); ctrl.enqueue(c); }
-      }));
-      const out = joined.pipeThrough(new DecompressionStream("gzip")).pipeThrough(new TransformStream({
-        transform(c, ctrl) { outBytes += c.byteLength; ctrl.enqueue(c); }
-      }));
+      let isFolder;
+      if (manifest && manifest.kind) isFolder = manifest.kind === "folder";
+      else { await br.fill(512); isFolder = br.avail >= 262 && cstr(br.buf, br.off + 257, 5) === "ustar"; }
 
+      if (isFolder && canFolder) {
+        let root;
+        try { root = await window.showDirectoryPicker({ mode: "readwrite", id: "squeeze-restore" }); }
+        catch { setStatus(status, "No location chosen."); return; }
+        const n = await extractTar(br, root, (count, name) => {
+          const t = performance.now();
+          if (t - lastUi > 200) { lastUi = t; setStatus(status, `Restoring… ${count} files (${name.split("/").pop()})`); }
+        });
+        prog.value = 1;
+        setStatus(status, `Restored folder "${baseName}" with ${n} files into the location you picked.`, "ok");
+        return;
+      }
+
+      // single file, or folder in a browser without folder-writing support (saved as .tar)
+      const outName = isFolder ? baseName + ".tar" : baseName;
+      const out = br.rest().pipeThrough(new TransformStream({ transform(c, ctrl) { outBytes += c.byteLength; ctrl.enqueue(c); } }));
       if ("showSaveFilePicker" in window) {
         let handle;
         try { handle = await window.showSaveFilePicker({ suggestedName: outName }); }
@@ -285,8 +545,9 @@
         setTimeout(() => URL.revokeObjectURL(url), 60000);
       }
       prog.value = 1;
-      let msg = `Restored ${outName} (${human(outBytes)}).`, kind = "";
-      if (manifest && manifest.original_size && manifest.original_size !== outBytes) {
+      let msg = `Restored ${outName} (${human(outBytes)}).`, kind = "ok";
+      if (isFolder) msg += " This browser can't write folders, so the folder was saved as a .tar file. Open it with 7-Zip, or run: tar -xf \"" + outName + "\". Chrome or Edge rebuild the folder directly.";
+      else if (manifest && manifest.original_size && manifest.original_size !== outBytes) {
         msg += ` Warning: expected ${human(manifest.original_size)}.`; kind = "bad";
       }
       setStatus(status, msg, kind);
