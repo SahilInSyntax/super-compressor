@@ -1,1 +1,0 @@
-zstandard>=0.22  # optional: faster, smaller output. Without it, squeeze.py uses xz from the standard library.

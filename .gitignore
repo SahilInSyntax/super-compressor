@@ -1,4 +1,4 @@
 *.sqz.*
 __pycache__/
 .vercel
-public/squeeze.py
+
