@@ -70,10 +70,11 @@
     <input type="file" id="srcFile">
     <div class="chosen" id="chosen"></div>
     <p class="note" style="margin:6px 0 0">Your browser may ask to "upload" the files. That's its standard wording; nothing leaves your computer.</p>
-    <label for="partMb">Max part size (MB)</label>
-    <input type="number" id="partMb" value="18" min="1" step="1">
-    <p class="note" style="margin:6px 0 0">Email encoding adds about a third, so 18&nbsp;MB parts fit a 25&nbsp;MB attachment limit.</p>
-    <label class="check" id="folderWrap" hidden><input type="checkbox" id="toFolder" checked> Save parts straight into a folder (best for large sets)</label>
+    <label class="check"><input type="radio" name="mode" id="modeOne" checked> One single file (easiest: one download, share it as a Drive / WeTransfer link)</label>
+    <label class="check"><input type="radio" name="mode" id="modeSplit"> Split into email-sized parts of
+      <input type="number" id="partMb" value="18" min="1" step="1" style="margin-left:4px"> MB</label>
+    <p class="note" style="margin:6px 0 0">Email encoding adds about a third, so 18&nbsp;MB parts fit a 25&nbsp;MB attachment limit. Each part is its own email.</p>
+    <label class="check" id="folderWrap" hidden><input type="checkbox" id="toFolder" checked> Save parts straight into a folder, no download prompts (recommended)</label>
     <button id="goCompress" disabled>Compress</button>
     <progress id="cProg" value="0" max="1" hidden></progress>
     <div class="status" id="cStatus"></div>
@@ -238,8 +239,9 @@
   $("goCompress").addEventListener("click", async () => {
     if (!selection) return;
     const sel = selection;
-    const partSize = Math.max(1, Number($("partMb").value) || 18) * MB;
-    const useFolder = canFolder && $("toFolder").checked;
+    const split = $("modeSplit").checked;
+    const partSize = split ? Math.max(1, Number($("partMb").value) || 18) * MB : Number.MAX_SAFE_INTEGER;
+    const useFolder = canFolder && (split ? $("toFolder").checked : true);
     const status = $("cStatus"), prog = $("cProg"), list = $("partList");
     list.innerHTML = ""; $("dlAll").hidden = true; blobs.forEach(b => URL.revokeObjectURL(b.url)); blobs = [];
 
@@ -264,7 +266,7 @@
     };
     const openPart = async () => {
       partIdx++; inPart = 0; chunks = [];
-      const name = `${base}.sqz.${pad3(partIdx)}`;
+      const name = `${base}.sqz.${pad3(partIdx)}`;  // a single file is simply part 001
       names.push(name);
       if (dir) writable = await (await dir.getFileHandle(name, { create: true })).createWritable();
     };
@@ -317,6 +319,7 @@
         compressed_size: total, part_size: partSize, parts: names
       };
       const mName = `${base}.sqz.json`;
+      if (split) {
       const mBlob = new Blob([JSON.stringify(manifest, null, 2)], { type: "application/json" });
       if (dir) {
         const w = await (await dir.getFileHandle(mName, { create: true })).createWritable();
@@ -324,11 +327,13 @@
       } else {
         const url = URL.createObjectURL(mBlob); blobs.push({ name: mName, url }); addRow(mName, mBlob.size, url);
       }
+      }  // one-file mode needs no manifest: restore detects everything from the file itself
 
       prog.value = 1;
       const pct = sel.total ? (total / sel.total * 100).toFixed(1) : "0";
       let msg = `Done: ${human(sel.total)} → ${human(total)} (${pct}% of original) in ${names.length} part${names.length > 1 ? "s" : ""}.`;
       if (dir) msg += " Saved to the folder you picked.";
+      if (!split) msg = msg.replace(/ in 1 part\./, ` as one file, ${names[0]}.`);
       let kind = "ok";
       if (Number(pct) > 90) { msg += " Most of this was already compressed (scans, photos, PDFs?), so it barely shrank."; kind = "warn"; }
       if (names.length > 10) { msg += ` That's ${names.length} emails. A file-transfer link may be easier.`; kind = "warn"; }

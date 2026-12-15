@@ -13,6 +13,7 @@ attach to separate emails.
 Usage:
   python squeeze.py compress  "C:\\path\\to\\My Folder"   # whole folder, recursive
   python squeeze.py compress  bigfile.iso                   # single file
+  python squeeze.py compress  "My Folder" --part-mb 0       # one output file, no splitting
   python squeeze.py compress  "My Folder" --part-mb 18 --level 19
   python squeeze.py estimate  "My Folder"                   # quick size guess
   python squeeze.py restore   "My Folder.sqz.json"          # or any .sqz.NNN part
@@ -310,7 +311,7 @@ def cmd_compress(args) -> None:
     is_dir = os.path.isdir(src)
     codec = pick_codec(args.codec)
     level = args.level if args.level is not None else default_level(codec)
-    part_size = int(args.part_mb * 1024 * 1024)
+    part_size = int(args.part_mb * 1024 * 1024) if args.part_mb > 0 else 2 ** 62  # 0 = one file
     name = os.path.basename(src)
 
     if args.out:
@@ -374,7 +375,7 @@ def cmd_compress(args) -> None:
     ratio = writer.total / total * 100 if total else 0
     print(f"Original:   {human(total)} ({n_files} file{'s' if n_files != 1 else ''})")
     print(f"Compressed: {human(writer.total)} ({ratio:.1f}%) with {codec} level {level}")
-    print(f"Parts:      {len(writer.paths)} x up to {args.part_mb:g} MB")
+    print(f"Parts:      {len(writer.paths)}" + (f" x up to {args.part_mb:g} MB" if args.part_mb > 0 else " (single file)"))
     for p in writer.paths[:5]:
         print("  ", p)
     if len(writer.paths) > 5:
@@ -524,7 +525,7 @@ def main() -> None:
         s.add_argument("path", help="a file, or a folder (everything inside is included)")
         s.add_argument("--part-mb", type=float, default=18,
                        help="max size of each part in MB (default 18; email encoding adds ~33%%, "
-                            "so 18 MB fits a 25 MB attachment limit)")
+                            "so 18 MB fits a 25 MB attachment limit). Use 0 for one single file.")
         s.add_argument("--codec", choices=["auto", "zstd", "xz"], default="auto")
         s.add_argument("--level", type=int, default=None,
                        help="compression level (zstd 1-22, xz 0-9). Higher = smaller but slower.")
