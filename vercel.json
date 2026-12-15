@@ -3,7 +3,7 @@
   "framework": null,
   "buildCommand": "echo static site",
   "installCommand": "echo no install",
-  "outputDirectory": "public",
+  "outputDirectory": "site",
   "headers": [
     { "source": "/squeeze.py", "headers": [
       { "key": "Content-Type", "value": "text/x-python; charset=utf-8" },

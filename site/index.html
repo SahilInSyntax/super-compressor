@@ -79,7 +79,7 @@
     <progress id="cProg" value="0" max="1" hidden></progress>
     <div class="status" id="cStatus"></div>
     <ul class="parts" id="partList"></ul>
-    <button class="ghost" id="dlAll" hidden>Download all parts</button>
+    <button id="dlAll" hidden>Download all parts as one ZIP</button>
   </section>
 
   <section class="card">
@@ -254,7 +254,7 @@
     $("goCompress").disabled = true; prog.hidden = false; prog.value = 0;
     const started = performance.now();
     const names = [];
-    let partIdx = 0, inPart = 0, total = 0, readBytes = 0, lastUi = 0;
+    let partIdx = 0, inPart = 0, total = 0, readBytes = 0, lastUi = 0, crc = 0;
     let chunks = [], writable = null;
     const base = sel.name;
 
@@ -265,7 +265,7 @@
       list.appendChild(li);
     };
     const openPart = async () => {
-      partIdx++; inPart = 0; chunks = [];
+      partIdx++; inPart = 0; chunks = []; crc = 0;
       const name = `${base}.sqz.${pad3(partIdx)}`;  // a single file is simply part 001
       names.push(name);
       if (dir) writable = await (await dir.getFileHandle(name, { create: true })).createWritable();
@@ -276,7 +276,7 @@
       else {
         const blob = new Blob(chunks); chunks = [];
         const url = URL.createObjectURL(blob);
-        blobs.push({ name, url }); addRow(name, blob.size, url);
+        blobs.push({ name, url, blob, crc: crcDone(crc) }); addRow(name, blob.size, url);
       }
     };
     const ui = () => {
@@ -306,7 +306,7 @@
           if (inPart >= partSize) { await closePart(); await openPart(); }
           const take = Math.min(partSize - inPart, value.byteLength - off);
           const piece = value.subarray(off, off + take);
-          if (dir) await writable.write(piece); else chunks.push(piece.slice());
+          if (dir) await writable.write(piece); else { chunks.push(piece.slice()); crc = crcUpdate(crc, piece); }
           inPart += take; total += take; off += take;
         }
         ui();
@@ -325,7 +325,8 @@
         const w = await (await dir.getFileHandle(mName, { create: true })).createWritable();
         await w.write(mBlob); await w.close(); addRow(mName, mBlob.size, null);
       } else {
-        const url = URL.createObjectURL(mBlob); blobs.push({ name: mName, url }); addRow(mName, mBlob.size, url);
+        const mBytes = new Uint8Array(await mBlob.arrayBuffer());
+        const url = URL.createObjectURL(mBlob); blobs.push({ name: mName, url, blob: mBlob, crc: crcDone(crcUpdate(0, mBytes)) }); addRow(mName, mBlob.size, url);
       }
       }  // one-file mode needs no manifest: restore detects everything from the file itself
 
@@ -338,7 +339,7 @@
       if (Number(pct) > 90) { msg += " Most of this was already compressed (scans, photos, PDFs?), so it barely shrank."; kind = "warn"; }
       if (names.length > 10) { msg += ` That's ${names.length} emails. A file-transfer link may be easier.`; kind = "warn"; }
       setStatus(status, msg, kind);
-      if (!dir && blobs.length > 1) $("dlAll").hidden = false;
+      if (!dir && blobs.length > 1) { $("dlAll").hidden = false; zipBase = base; }
     } catch (err) {
       setStatus(status, "Something went wrong: " + (err && err.message || err), "bad");
       try { if (writable) await writable.abort(); } catch {}
@@ -347,12 +348,55 @@
     }
   });
 
-  $("dlAll").addEventListener("click", async () => {
-    for (const b of blobs) {
-      const a = document.createElement("a"); a.href = b.url; a.download = b.name;
-      document.body.appendChild(a); a.click(); a.remove();
-      await new Promise(r => setTimeout(r, 400));
+  // =============== one-click ZIP of all parts (stored, ZIP64-aware) ===============
+  const CRC_TABLE = (() => { const t = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; }
+    return t; })();
+  function crcUpdate(state, bytes) { let c = state ^ 0xFFFFFFFF;
+    for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+    return (c ^ 0xFFFFFFFF) >>> 0; }
+  const crcDone = (c) => c >>> 0;
+  let zipBase = "parts";
+
+  function buildZip(entries) {
+    const out = [], central = [];
+    let offset = 0;
+    const le = (n, bytes) => { const b = new Uint8Array(bytes); let v = BigInt(n);
+      for (let i = 0; i < bytes; i++) { b[i] = Number(v & 0xFFn); v >>= 8n; } return b; };
+    const cat = (...arrs) => { const len = arrs.reduce((s, a) => s + a.length, 0); const r = new Uint8Array(len);
+      let o = 0; for (const a of arrs) { r.set(a, o); o += a.length; } return r; };
+    const FLAGS = 0x0800; // UTF-8 names
+    for (const e of entries) {
+      const name = enc.encode(e.name), size = e.blob.size;
+      const local = cat(le(0x04034b50, 4), le(20, 2), le(FLAGS, 2), le(0, 2), le(0, 2), le(0x21, 2),
+        le(e.crc, 4), le(size, 4), le(size, 4), le(name.length, 2), le(0, 2), name);
+      const big = offset > 0xFFFFFFFE;
+      const extra = big ? cat(le(1, 2), le(8, 2), le(offset, 8)) : new Uint8Array(0);
+      central.push(cat(le(0x02014b50, 4), le(45, 2), le(big ? 45 : 20, 2), le(FLAGS, 2), le(0, 2), le(0, 2), le(0x21, 2),
+        le(e.crc, 4), le(size, 4), le(size, 4), le(name.length, 2), le(extra.length, 2), le(0, 2), le(0, 2), le(0, 2),
+        le(0, 4), le(big ? 0xFFFFFFFF : offset, 4), name, extra));
+      out.push(local, e.blob);
+      offset += local.length + size;
     }
+    const cd = cat(...central), cdOffset = offset, n = entries.length;
+    const z64 = cdOffset > 0xFFFFFFFE || n > 0xFFFE;
+    if (z64) {
+      out.push(cat(le(0x06064b50, 4), le(44, 8), le(45, 2), le(45, 2), le(0, 4), le(0, 4),
+        le(n, 8), le(n, 8), le(cd.length, 8), le(cdOffset, 8)));
+      out.splice(out.length - 1, 0, cd);
+      out.push(cat(le(0x07064b50, 4), le(0, 4), le(cdOffset + cd.length, 8), le(1, 4)));
+    } else out.push(cd);
+    out.push(cat(le(0x06054b50, 4), le(0, 2), le(0, 2), le(z64 ? 0xFFFF : n, 2), le(z64 ? 0xFFFF : n, 2),
+      le(cd.length, 4), le(z64 ? 0xFFFFFFFF : cdOffset, 4), le(0, 2)));
+    return new Blob(out, { type: "application/zip" });
+  }
+
+  $("dlAll").addEventListener("click", () => {
+    const zip = buildZip(blobs);
+    const url = URL.createObjectURL(zip);
+    const a = document.createElement("a"); a.href = url; a.download = `${zipBase} parts.zip`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 120000);
   });
 
   // =============== restore helpers ===============
