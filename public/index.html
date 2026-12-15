@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Super Squeeze: compress and split files for email</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --card: #ffffff; --ink: #1d1d1b; --muted: #6b6a65;
+    --line: #e3e1da; --accent: #2f6f5e; --accent-ink: #fff; --warn: #9a5b13; --bad: #a33a2b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #161615; --card: #201f1d; --ink: #ecebe6; --muted: #a3a19a;
+            --line: #34332f; --accent: #5fb39b; --accent-ink: #0f1a17; --warn: #e0a560; --bad: #ef8a7a; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 48px 20px 80px; }
+  h1 { font-size: 2rem; margin: 0 0 6px; letter-spacing: -0.02em; }
+  .lede { color: var(--muted); margin: 0 0 28px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+          padding: 22px; margin-bottom: 18px; }
+  h2 { font-size: 1.1rem; margin: 0 0 12px; }
+  label { display: block; font-size: 0.9rem; color: var(--muted); margin: 12px 0 4px; }
+  input[type=number] { width: 110px; padding: 7px 9px; border: 1px solid var(--line);
+          border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; }
+  input[type=file] { font: inherit; color: var(--muted); max-width: 100%; }
+  .row { display: flex; gap: 18px; flex-wrap: wrap; align-items: end; }
+  .check { display: flex; gap: 8px; align-items: center; color: var(--ink); font-size: .95rem; margin-top: 12px; }
+  button { margin-top: 16px; background: var(--accent); color: var(--accent-ink); border: 0;
+           padding: 10px 18px; border-radius: 9px; font: inherit; font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  button.ghost { background: transparent; color: var(--accent); border: 1px solid var(--line); }
+  progress { width: 100%; height: 10px; margin-top: 16px; accent-color: var(--accent); }
+  .status { font-size: .92rem; color: var(--muted); margin-top: 8px; min-height: 1.4em;
+            font-variant-numeric: tabular-nums; }
+  .status.bad { color: var(--bad); } .status.warn { color: var(--warn); }
+  ul.parts { list-style: none; padding: 0; margin: 12px 0 0; max-height: 260px; overflow: auto; }
+  ul.parts li { padding: 6px 0; border-top: 1px solid var(--line); font-size: .92rem;
+                display: flex; justify-content: space-between; gap: 10px; }
+  ul.parts a { color: var(--accent); text-decoration: none; word-break: break-all; }
+  .note { font-size: .92rem; color: var(--muted); }
+  .note strong { color: var(--ink); }
+  code { background: var(--bg); padding: 1px 5px; border-radius: 5px; font-size: .88em; }
+  details summary { cursor: pointer; font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Super Squeeze</h1>
+  <p class="lede">Compress a big file in your browser and split it into parts small enough to email.
+    Nothing is uploaded: the work happens on your own computer.</p>
+
+  <section class="card note">
+    <strong>What to expect.</strong> No compressor can promise to turn any 4&nbsp;GB file into 20&nbsp;MB.
+    Text, logs, CSVs and database dumps often shrink 5–20×. Videos, photos, music, ZIPs and installers
+    are already compressed, so they barely shrink. When the result is still big, you get several
+    email-sized parts and the recipient joins them back with the Restore box below.
+  </section>
+
+  <section class="card">
+    <h2>1. Compress &amp; split</h2>
+    <input type="file" id="srcFile">
+    <div class="row">
+      <div>
+        <label for="partMb">Max part size (MB)</label>
+        <input type="number" id="partMb" value="18" min="1" step="1">
+      </div>
+    </div>
+    <p class="note" style="margin:6px 0 0">Email encoding adds about a third, so 18&nbsp;MB parts fit a 25&nbsp;MB attachment limit.</p>
+    <label class="check" id="folderWrap" hidden><input type="checkbox" id="toFolder" checked> Save parts straight into a folder (best for very large files)</label>
+    <button id="goCompress" disabled>Compress</button>
+    <progress id="cProg" value="0" max="1" hidden></progress>
+    <div class="status" id="cStatus"></div>
+    <ul class="parts" id="partList"></ul>
+    <button class="ghost" id="dlAll" hidden>Download all parts</button>
+  </section>
+
+  <section class="card">
+    <h2>2. Restore</h2>
+    <p class="note" style="margin-top:0">Select <strong>all</strong> the <code>.sqz.NNN</code> parts (and the <code>.sqz.json</code> file if you have it).</p>
+    <input type="file" id="partFiles" multiple>
+    <br><button id="goRestore" disabled>Restore original file</button>
+    <progress id="rProg" value="0" max="1" hidden></progress>
+    <div class="status" id="rStatus"></div>
+  </section>
+
+  <section class="card note">
+    <details>
+      <summary>Prefer Python? Use the command-line version</summary>
+      <p>It's stronger (zstd or xz instead of gzip, often 20–40% smaller), checks a SHA-256 checksum on restore, and also restores parts made here.</p>
+      <p><a href="/squeeze.py" download>Download squeeze.py</a>, then:</p>
+      <p><code>python squeeze.py estimate big.iso</code><br>
+         <code>python squeeze.py compress big.iso</code><br>
+         <code>python squeeze.py restore big.iso.sqz.json</code></p>
+      <p>Optional, faster and smaller: <code>pip install zstandard</code></p>
+    </details>
+  </section>
+</main>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const MB = 1024 * 1024;
+  const human = (n) => {
+    const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0;
+    while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+    return (i ? n.toFixed(1) : n) + " " + u[i];
+  };
+  const setStatus = (el, text, kind) => { el.textContent = text; el.className = "status" + (kind ? " " + kind : ""); };
+  const pad3 = (n) => String(n).padStart(3, "0");
+
+  if (!("CompressionStream" in window)) {
+    setStatus($("cStatus"), "This browser can't compress streams. Please use a current Chrome, Edge, Firefox or Safari.", "bad");
+    return;
+  }
+  const canFolder = "showDirectoryPicker" in window;
+  if (canFolder) $("folderWrap").hidden = false;
+
+  // ---------------- compress ----------------
+  let blobs = [];
+  $("srcFile").addEventListener("change", () => { $("goCompress").disabled = !$("srcFile").files.length; });
+
+  $("goCompress").addEventListener("click", async () => {
+    const file = $("srcFile").files[0];
+    const partSize = Math.max(1, Number($("partMb").value) || 18) * MB;
+    const useFolder = canFolder && $("toFolder").checked;
+    const status = $("cStatus"), prog = $("cProg"), list = $("partList");
+    list.innerHTML = ""; $("dlAll").hidden = true; blobs.forEach(b => URL.revokeObjectURL(b.url)); blobs = [];
+
+    let dir = null;
+    if (useFolder) {
+      try { dir = await window.showDirectoryPicker({ mode: "readwrite" }); }
+      catch { setStatus(status, "No folder chosen."); return; }
+    }
+
+    $("goCompress").disabled = true; prog.hidden = false; prog.value = 0;
+    const started = performance.now();
+    const names = [];
+    let partIdx = 0, inPart = 0, total = 0, readBytes = 0;
+    let chunks = [], writable = null;
+
+    const openPart = async () => {
+      partIdx++; inPart = 0; chunks = [];
+      const name = `${file.name}.sqz.${pad3(partIdx)}`;
+      names.push(name);
+      if (dir) {
+        const fh = await dir.getFileHandle(name, { create: true });
+        writable = await fh.createWritable();
+      }
+    };
+    const closePart = async () => {
+      const name = names[names.length - 1];
+      if (dir) { await writable.close(); addRow(name, inPart, null); }
+      else {
+        const blob = new Blob(chunks); chunks = [];
+        const url = URL.createObjectURL(blob);
+        blobs.push({ name, url }); addRow(name, blob.size, url);
+      }
+    };
+    const addRow = (name, size, url) => {
+      const li = document.createElement("li");
+      li.innerHTML = url ? `<a href="${url}" download="${name}">${name}</a>` : `<span>${name}</span>`;
+      const s = document.createElement("span"); s.textContent = human(size); li.appendChild(s);
+      list.appendChild(li);
+    };
+
+    try {
+      const counted = file.stream().pipeThrough(new TransformStream({
+        transform(chunk, ctrl) { readBytes += chunk.byteLength; ctrl.enqueue(chunk); }
+      }));
+      const reader = counted.pipeThrough(new CompressionStream("gzip")).getReader();
+      await openPart();
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        let off = 0;
+        while (off < value.byteLength) {
+          if (inPart >= partSize) { await closePart(); await openPart(); }
+          const take = Math.min(partSize - inPart, value.byteLength - off);
+          const piece = value.subarray(off, off + take);
+          if (dir) await writable.write(piece); else chunks.push(piece.slice());
+          inPart += take; total += take; off += take;
+        }
+        prog.value = file.size ? readBytes / file.size : 1;
+        const secs = (performance.now() - started) / 1000;
+        setStatus(status, `Compressing… ${human(readBytes)} of ${human(file.size)} read, ${human(total)} out, ${human(readBytes / Math.max(secs, .001))}/s`);
+      }
+      await closePart();
+
+      const manifest = {
+        tool: "super-squeeze", version: 1, original_name: file.name, original_size: file.size,
+        sha256: null, codec: "gzip", compressed_size: total, part_size: partSize, parts: names
+      };
+      const mName = `${file.name}.sqz.json`;
+      const mBlob = new Blob([JSON.stringify(manifest, null, 2)], { type: "application/json" });
+      if (dir) {
+        const w = await (await dir.getFileHandle(mName, { create: true })).createWritable();
+        await w.write(mBlob); await w.close(); addRow(mName, mBlob.size, null);
+      } else {
+        const url = URL.createObjectURL(mBlob); blobs.push({ name: mName, url }); addRow(mName, mBlob.size, url);
+      }
+
+      prog.value = 1;
+      const pct = file.size ? (total / file.size * 100).toFixed(1) : "0";
+      let msg = `Done: ${human(file.size)} → ${human(total)} (${pct}% of original) in ${names.length} part${names.length > 1 ? "s" : ""}.`;
+      if (dir) msg += " Saved to the folder you picked.";
+      let kind = "";
+      if (Number(pct) > 90) { msg += " This file was already compressed, so it barely shrank."; kind = "warn"; }
+      if (names.length > 10) { msg += ` That's ${names.length} emails. A file-transfer link may be easier.`; kind = "warn"; }
+      setStatus(status, msg, kind);
+      if (!dir && blobs.length > 1) $("dlAll").hidden = false;
+    } catch (err) {
+      setStatus(status, "Something went wrong: " + (err && err.message || err), "bad");
+      try { if (writable) await writable.abort(); } catch {}
+    } finally {
+      $("goCompress").disabled = false;
+    }
+  });
+
+  $("dlAll").addEventListener("click", async () => {
+    for (const b of blobs) {
+      const a = document.createElement("a"); a.href = b.url; a.download = b.name;
+      document.body.appendChild(a); a.click(); a.remove();
+      await new Promise(r => setTimeout(r, 350));
+    }
+  });
+
+  // ---------------- restore ----------------
+  $("partFiles").addEventListener("change", () => { $("goRestore").disabled = !$("partFiles").files.length; });
+
+  $("goRestore").addEventListener("click", async () => {
+    const status = $("rStatus"), prog = $("rProg");
+    const all = Array.from($("partFiles").files);
+    const mFile = all.find(f => f.name.endsWith(".sqz.json"));
+    let parts = all.filter(f => /\.sqz\.\d{3}$/.test(f.name))
+                   .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    if (!parts.length) { setStatus(status, "No .sqz.NNN part files selected.", "bad"); return; }
+
+    let manifest = null;
+    if (mFile) { try { manifest = JSON.parse(await mFile.text()); } catch {} }
+    if (manifest && Array.isArray(manifest.parts)) {
+      const missing = manifest.parts.filter(n => !parts.some(p => p.name === n));
+      if (missing.length) { setStatus(status, `Missing ${missing.length} part(s), e.g. ${missing.slice(0, 3).join(", ")}`, "bad"); return; }
+      parts = manifest.parts.map(n => parts.find(p => p.name === n));
+    } else {
+      const nums = parts.map(p => Number(p.name.slice(-3)));
+      const gap = nums.findIndex((n, i) => n !== i + 1);
+      if (gap !== -1) { setStatus(status, `Part ${pad3(gap + 1)} seems to be missing.`, "bad"); return; }
+    }
+
+    const head = new Uint8Array(await parts[0].slice(0, 6).arrayBuffer());
+    if (!(head[0] === 0x1f && head[1] === 0x8b)) {
+      const isZstd = head[0] === 0x28 && head[1] === 0xb5;
+      setStatus(status, (isZstd ? "These parts were made with zstd" : "These parts weren't made by the web version") +
+        ". Use the Python version to restore them: python squeeze.py restore <file>.sqz.json", "bad");
+      return;
+    }
+
+    const outName = (manifest && manifest.original_name) || parts[0].name.replace(/\.sqz\.\d{3}$/, "");
+    const totalIn = parts.reduce((s, p) => s + p.size, 0);
+    $("goRestore").disabled = true; prog.hidden = false; prog.value = 0;
+    let readBytes = 0, outBytes = 0;
+
+    try {
+      const joined = new Blob(parts).stream().pipeThrough(new TransformStream({
+        transform(c, ctrl) { readBytes += c.byteLength; prog.value = readBytes / totalIn;
+          setStatus(status, `Restoring… ${human(readBytes)} of ${human(totalIn)}`); ctrl.enqueue(c); }
+      }));
+      const out = joined.pipeThrough(new DecompressionStream("gzip")).pipeThrough(new TransformStream({
+        transform(c, ctrl) { outBytes += c.byteLength; ctrl.enqueue(c); }
+      }));
+
+      if ("showSaveFilePicker" in window) {
+        let handle;
+        try { handle = await window.showSaveFilePicker({ suggestedName: outName }); }
+        catch { setStatus(status, "No save location chosen."); return; }
+        await out.pipeTo(await handle.createWritable());
+      } else {
+        const blob = await new Response(out).blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a"); a.href = url; a.download = outName;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+      }
+      prog.value = 1;
+      let msg = `Restored ${outName} (${human(outBytes)}).`, kind = "";
+      if (manifest && manifest.original_size && manifest.original_size !== outBytes) {
+        msg += ` Warning: expected ${human(manifest.original_size)}.`; kind = "bad";
+      }
+      setStatus(status, msg, kind);
+    } catch (err) {
+      setStatus(status, "Couldn't restore: a part may be corrupted or out of order. (" + (err && err.message || err) + ")", "bad");
+    } finally {
+      $("goRestore").disabled = false;
+    }
+  });
+})();
+</script>
+</body>
+</html>

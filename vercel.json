@@ -1,0 +1,12 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": "cp cli/squeeze.py public/squeeze.py",
+  "outputDirectory": "public",
+  "headers": [
+    { "source": "/squeeze.py", "headers": [
+      { "key": "Content-Type", "value": "text/x-python; charset=utf-8" },
+      { "key": "Content-Disposition", "value": "attachment; filename=squeeze.py" }
+    ] }
+  ]
+}
